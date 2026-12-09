@@ -11,9 +11,54 @@
   function render(ms){const b=$('#chatMessages');if(!b)return;if(!ms?.length){b.innerHTML=`<div class="chat-empty">${esc(tr('chatEmpty','No messages yet. Be the first Rover!'))}</div>`;return}b.innerHTML=ms.map(m=>`<article class="chat-message"><div class="chat-avatar">${flag(m.country)}</div><div><div class="chat-meta"><span class="chat-name">${esc(m.nickname)}</span><span>${flag(m.country)}</span><span class="chat-time">${ago(m.createdAt)}</span></div><div class="chat-text">${esc(m.message)}</div></div></article>`).join('');b.scrollTop=b.scrollHeight}
   async function load(){try{const r=await fetch(API_BASE+'/chat',{cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok)throw 0;render(d.messages)}catch{const b=$('#chatMessages');if(b)b.innerHTML=`<div class="chat-empty">${esc(tr('error','Something went wrong. Please try again.'))}</div>`}}
   async function send(e){e.preventDefault();const b=$('#chatSend'),m=$('#chatMessage').value.trim();if(!m)return;b.disabled=true;try{const r=await fetch(API_BASE+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nickname:$('#chatNickname').value.trim(),message:m,country:$('#country')?.value||'XX'})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||tr('error'));$('#chatMessage').value='';await load();window.showToast?.('✓ '+tr('thanks','Your support has been recorded.'))}catch(x){window.showToast?.(x.message)}finally{b.disabled=false}}
-  function vote(){const f=$('#voteForm');if(!f)return;f.addEventListener('submit',async e=>{e.preventDefault();const email=$('#email').value.trim(),country=$('#country')?.value||'XX',b=f.querySelector('button');if(!email||country==='XX'){window.showToast?.(tr('countryRequired','Please select your country.'));return}b.disabled=true;try{const r=await fetch(API_BASE+'/vote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,country})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(r.status===409?tr('duplicate'):r.status===429?tr('voteRate'):d.error||tr('error'));$$('.counter').forEach(x=>x.textContent=Number(d.total).toLocaleString('en-US'));$('#voteNotice').hidden=false;$('#voteNotice').textContent=tr('thanks');$('#voteNotice').classList.remove('api-error');f.reset();if($('#country'))$('#country').value=country;window.showToast?.(tr('thanks'))}catch(x){$('#voteNotice').hidden=false;$('#voteNotice').textContent=x.message;$('#voteNotice').classList.add('api-error')}finally{b.disabled=false}})}
-  async function stats(){try{const r=await fetch(API_BASE+'/stats',{cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok)throw 0;$$('.counter').forEach(x=>x.textContent=Number(d.total).toLocaleString('en-US'));const p=Math.min(100,Number(d.total)/50000*100),bar=$('.progress span'),g=$('.goal-top strong');if(bar)bar.style.width=p+'%';if(g)g.textContent=p.toFixed(1)+'%';renderCountries(d.countries||[])}catch{}}
-  function renderCountries(rows){const list=$('.country-list');if(!list||!rows.length)return;const dn=(()=>{try{return new Intl.DisplayNames([window.I18N?.language||'en','en'],{type:'region'})}catch{return null}})();const name=c=>dn?.of(c)||c;list.innerHTML=rows.slice(0,8).map(x=>{const code=String(x.country||x.country_code||'XX').toUpperCase();return `<div class="country-row"><span>${flag(code)} ${esc(name(code))}</span><strong>${Number(x.count||x.total||0).toLocaleString('en-US')}</strong></div>`}).join('')}
+  function vote(){const f=$('#voteForm');if(!f)return;f.addEventListener('submit',async e=>{e.preventDefault();const email=$('#email').value.trim(),country=$('#country')?.value||'XX',b=f.querySelector('button');if(!email||country==='XX'){window.showToast?.(tr('countryRequired','Please select your country.'));return}b.disabled=true;try{const r=await fetch(API_BASE+'/vote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,country})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(r.status===409?tr('duplicate'):r.status===429?tr('voteRate'):d.error||tr('error'));updateStats(d.total);stats();$('#voteNotice').hidden=false;$('#voteNotice').textContent=tr('thanks');$('#voteNotice').classList.remove('api-error');f.reset();if($('#country'))$('#country').value=country;window.showToast?.(tr('thanks'))}catch(x){$('#voteNotice').hidden=false;$('#voteNotice').textContent=x.message;$('#voteNotice').classList.add('api-error')}finally{b.disabled=false}})}
+  function updateStats(total,countries=[]){
+    const n=Number(total);
+    if(!Number.isFinite(n)||n<0)return;
+    const count=Math.floor(n);
+    $$('.counter').forEach(x=>x.textContent=count.toLocaleString('en-US'));
+
+    // Har bir bosqichda keyingi maqsad ko'rsatiladi.
+    const milestones=[1000,5000,10000,20000];
+    const target=milestones.find(x=>count<x)??milestones[milestones.length-1];
+    const percent=Math.min(100,(count/target)*100);
+    const targetEl=$('#goalTarget'),percentEl=$('#goalPercent'),bar=$('.progress span');
+    if(targetEl)targetEl.textContent=target.toLocaleString('en-US');
+    if(percentEl)percentEl.textContent=percent.toFixed(1)+'%';
+    if(bar)bar.style.width=percent.toFixed(2)+'%';
+
+    const status=$('#counterStatus');
+    if(status)status.textContent=tr('liveUpdates','LIVE SUPPORTER COUNT');
+    renderCountries(countries);
+  }
+
+  async function stats(){
+    try{
+      const r=await fetch(API_BASE+'/stats',{cache:'no-store'});
+      const d=await r.json();
+      if(!r.ok||!d.ok||!Number.isFinite(Number(d.total)))throw new Error('Stats unavailable');
+      updateStats(d.total,d.countries||[]);
+    }catch{
+      const status=$('#counterStatus');
+      if(status)status.textContent=tr('error','Unable to load live statistics');
+    }
+  }
+
+  function renderCountries(rows){
+    const list=$('.country-list');
+    if(!list)return;
+    if(!Array.isArray(rows)||!rows.length){
+      list.innerHTML='<div class="country-row"><span>🌍 Country data unavailable</span><strong>—</strong></div>';
+      return;
+    }
+    const dn=(()=>{try{return new Intl.DisplayNames([window.I18N?.language||'en','en'],{type:'region'})}catch{return null}})();
+    const name=c=>dn?.of(c)||c;
+    list.innerHTML=rows.slice(0,8).map(x=>{
+      const code=String(x.country||x.country_code||'XX').toUpperCase();
+      const value=Number(x.count??x.total??0);
+      return `<div class="country-row"><span>${flag(code)} ${esc(name(code))}</span><strong>${(Number.isFinite(value)?value:0).toLocaleString('en-US')}</strong></div>`;
+    }).join('');
+  }
   function refreshDynamicText(){const s=$('#global-chat');if(!s)return;s.querySelector('.chat-live').textContent='● '+tr('chatLive','LIVE COMMUNITY');s.querySelector('.chat-intro h2').textContent=tr('chat','GLOBAL CHAT');s.querySelector('.chat-sub').textContent=tr('chatSub');s.querySelector('.chat-note').textContent=tr('chatPrivacy');s.querySelector('.chat-toolbar span:first-child').textContent=tr('chat');s.querySelector('.live-status').textContent='● '+tr('chatLive','LIVE');s.querySelector('#chatNickname').placeholder=tr('chatNamePh');s.querySelector('#chatMessage').placeholder=tr('chatMsgPh');s.querySelector('#chatSend').textContent=tr('chatSend');s.querySelector('.chat-privacy').textContent=tr('chatPrivacy');load()}
   function init(){styles();add();vote();stats();window.I18N?.onChange(refreshDynamicText);setInterval(stats,15000);setInterval(load,8000)}
   document.addEventListener('DOMContentLoaded',()=>window.I18N?.ready ? window.I18N.ready.then(init) : init());
