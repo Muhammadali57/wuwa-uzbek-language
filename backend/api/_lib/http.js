@@ -1,13 +1,24 @@
 const crypto = require('node:crypto');
 
-function getAllowedOrigin() {
-  return process.env.FRONTEND_ORIGIN || '*';
+function getAllowedOrigins() {
+  const configured = process.env.FRONTEND_ORIGIN || '*';
+  if (configured.trim() === '*') return ['*'];
+
+  return configured
+    .split(',')
+    .map(origin => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+function isOriginAllowed(requestOrigin) {
+  const allowed = getAllowedOrigins();
+  return allowed.includes('*') || allowed.includes(requestOrigin);
 }
 
 function setCors(res, requestOrigin) {
-  const allowed = getAllowedOrigin();
-  const origin = allowed === '*' ? '*' : requestOrigin === allowed ? allowed : '';
-  if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
+  if (requestOrigin && isOriginAllowed(requestOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+  }
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -15,8 +26,7 @@ function setCors(res, requestOrigin) {
 }
 
 function rejectOrigin(res, requestOrigin) {
-  const allowed = getAllowedOrigin();
-  return allowed !== '*' && requestOrigin && requestOrigin !== allowed;
+  return Boolean(requestOrigin) && !isOriginAllowed(requestOrigin);
 }
 
 function handleOptions(req, res) {
@@ -27,7 +37,9 @@ function handleOptions(req, res) {
 
 function getClientIp(req) {
   const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded) return forwarded.split(',')[0].trim();
+  if (typeof forwarded === 'string' && forwarded) {
+    return forwarded.split(',')[0].trim();
+  }
   return req.headers['x-real-ip'] || 'unknown';
 }
 
@@ -37,11 +49,15 @@ function hashValue(value) {
 }
 
 function getCountry(req, bodyCountry) {
-  // A deliberate manual selection wins over IP detection. This lets users
-  // correct VPN/proxy geolocation while still providing an automatic default.
   const manual = String(bodyCountry || '').trim().toUpperCase();
   if (/^[A-Z]{2}$/.test(manual)) return manual;
-  const detected = String(req.headers['x-vercel-ip-country'] || req.headers['cf-ipcountry'] || 'XX').toUpperCase();
+
+  const detected = String(
+    req.headers['x-vercel-ip-country'] ||
+    req.headers['cf-ipcountry'] ||
+    'XX'
+  ).toUpperCase();
+
   return /^[A-Z]{2}$/.test(detected) ? detected : 'XX';
 }
 
